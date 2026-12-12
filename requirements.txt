@@ -1,0 +1,6 @@
+pycairo
+numpy
+pillow
+scipy
+pyloudnorm
+soundfile

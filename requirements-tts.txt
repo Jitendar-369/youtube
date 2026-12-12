@@ -1,0 +1,5 @@
+# voice environment (Python 3.11): text-to-speech, speech check, word timings
+chatterbox-tts
+faster-whisper
+setuptools<81
+librosa
