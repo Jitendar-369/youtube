@@ -39,7 +39,8 @@ SETUP_PAUSE = .75
 PUNCH_PAUSE = 1.4
 DEFAULT_PAUSE = .1
 XFADE = .5               # crossfade between scenes (long videos)
-ENDINGS = ("sub", "full", "comment", "endscreen")    # cues of ending lines
+ENDINGS = ("sub", "full", "comment", "next", "endscreen")    # cues of ending lines
+TEASER_MAX = 3.5                                              # s: the next-Short teaser line stays ~3 s
 
 
 @dataclasses.dataclass
@@ -83,6 +84,36 @@ def norm_tok(w):
     w = w.lower().replace("’", "'")
     w = re.sub(r"(?<=\d),(?=\d)", "", w)
     return re.sub(r"[^a-z0-9']+", "", w).strip("'")
+
+
+def fix_collapsed(heard, wav, sr, min_dur=.06, hop=.01, gap=.12):
+    """Repair words the recognizer gave ~zero length (it stamps them at their END, often after a pause).
+
+    The word's start moves back to where speech resumes after the last silence (>= `gap` s) before it,
+    or, if there is no such silence, to an estimate from its length. Returns new [word, start, end] items.
+    """
+    n = len(wav) // int(hop * sr)
+    if not heard or n < 3:
+        return heard
+    h = int(hop * sr)
+    rms = np.sqrt(np.mean(np.asarray(wav[:n * h], np.float64).reshape(n, h) ** 2, axis=1))
+    rms = np.convolve(rms, np.ones(5) / 5, mode="same")           # bridge short stop-consonant gaps
+    quiet = rms < max(float(rms.max()) * .06, 1e-5)
+    need = int(round(gap / hop))
+    out = []
+    for w, s, e in heard:
+        if e - s < min_dur:
+            prev = out[-1][2] if out else 0.0
+            start = max(prev, e - .07 * len(w))                     # fallback: ~14 characters a second
+            run = 0
+            for j in range(min(n - 1, int(e / hop)), int(prev / hop) - 1, -1):
+                run = run + 1 if quiet[j] else 0
+                if run >= need:
+                    start = min(max(prev, (j + need) * hop), e - min_dur)
+                    break
+            s = max(prev, start)
+        out.append([w, s, e])
+    return out
 
 
 def align_words(caption, heard, t0, t1):
@@ -200,7 +231,7 @@ class Layout:
     title_y: float        # centre of the first title line
 
 
-SHORT = Layout(1080, 1920, 1230, 82, 980, (170, 1535, .42), (918, 1560, 1.0), 250)
+SHORT = Layout(1080, 1920, 1230, 82, 980, (178, 1517, .42), (918, 1560, 1.0), 250)   # Bolt where the old Shorts had him
 LONG = Layout(1920, 1080, 930, 64, 1500, (1730, 840, .36), (190, 880, .85), 90)
 
 
@@ -294,11 +325,11 @@ def draw_you(ctx, L, T, t, env_you):
     ctx.restore()
 
 
-def subscribe_overlay(ctx, L, T, t, y=505):
-    """Subscribe button that pops at the word "subscribe" in the line with cue "sub", then gets clicked."""
-    if "sub" not in T.by:
+def subscribe_overlay(ctx, L, T, t, y=505, cue="sub", size=1.0):
+    """Subscribe button that pops at the word "subscribe" in the line with this cue, then gets clicked."""
+    if cue not in T.by:
         return
-    u = t - T.at("sub", "subscribe")
+    u = t - T.at(cue, "subscribe")
     if u < -.1:
         return
     a = R.ss(R.seg(u, -.1, .2))
@@ -308,7 +339,7 @@ def subscribe_overlay(ctx, L, T, t, y=505):
     pop = 1 + .15 * (1 - R.eout(R.seg(u, -.1, .35))) - (.06 if abs(u - click) < .1 else 0)
     ctx.save()
     ctx.translate(bx, by)
-    ctx.scale(pop, pop)
+    ctx.scale(pop * size, pop * size)
     ctx.set_source_rgba(0, 0, 0, .5 * a)
     R.rrect(ctx, -310, -62, 620, 150, 75)
     ctx.fill()
@@ -321,9 +352,10 @@ def subscribe_overlay(ctx, L, T, t, y=505):
         for j in range(10):
             q = R.clamp((u - click) / .6)
             ang = j * R.TAU / 10
-            R.glow(ctx, bx + math.cos(ang) * (330 * q + 40), by + math.sin(ang) * (150 * q + 20), 20, R.YEL, a * (1 - q))
+            R.glow(ctx, bx + math.cos(ang) * (330 * q + 40) * size, by + math.sin(ang) * (150 * q + 20) * size, 20,
+                   R.YEL, a * (1 - q))
     cp = R.eio(R.seg(u, .2, click - .05))
-    cx, cy = R.lerp(bx + 440, bx + 150, cp), R.lerp(by + 675, by + 25, cp)
+    cx, cy = R.lerp(bx + 440 * size, bx + 150 * size, cp), R.lerp(by + 675 * size, by + 25 * size, cp)
     ca = a * (1 - R.ss(R.seg(u, click + .6, click + 1.0)))
     if ca > 0:
         ctx.save()
@@ -401,6 +433,150 @@ def comment_overlay(ctx, L, T, t, prompt="COMMENT YOUR PICK", y=None):
     ctx.fill()
     R.text(ctx, prompt, 0, 0, 54, "black", "c", a, (0.02, 0.06, 0.12), shadow=0)
     ctx.restore()
+
+
+def _bubble_icon(ctx, x, y, s, col, a):
+    """Small speech-bubble icon (comments)."""
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(s, s)
+    R.rrect(ctx, -22, -18, 44, 32, 10)
+    R.poly(ctx, [(-10, 12), (-14, 24), (2, 13)])
+    ctx.set_source_rgba(*col, a)
+    ctx.fill()
+    for k in (-10, 0, 10):
+        R.circle(ctx, k, -2, 3.2)
+        ctx.set_source_rgba(*R.CYAN, a)
+        ctx.fill()
+    ctx.restore()
+
+
+def sticker_overlay(ctx, L, T, t, sticker):
+    """On-screen "COMMENT YOUR PICK" sticker (not spoken), from the line SPEC["sticker"] names until the ending.
+
+    sticker: a cue, or dict(cue=..., prompt=...). Sits between the captions and Bolt/YOU, its tail pointing
+    right towards YouTube's comment button.
+    """
+    cue, prompt = (sticker, "COMMENT YOUR PICK") if isinstance(sticker, str) else \
+        (sticker["cue"], sticker.get("prompt", "COMMENT YOUR PICK"))
+    if cue not in T.by:
+        return
+    t0 = T.st(cue) - .1
+    t1 = min([T.st(c) for c in ENDINGS if c in T.by and T.st(c) > t0] + [T.total])
+    if not t0 <= t <= t1:
+        return
+    a, p = R.pop_in(t, t0 + .06)
+    a *= 1 - R.ss(R.seg(t, t1 - .25, t1))
+    p *= 1 + .025 * math.sin((t - t0) * 4.5)
+    size = 44 if L.W < L.H else 40
+    tw = R.text_w(prompt, size, "black")
+    w, h = tw + 130, 86
+    x, y = L.W / 2, (1352 if L.W < L.H else L.H - 230)
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(p, p)
+    ctx.set_source_rgba(0, 0, 0, .45 * a)
+    R.rrect(ctx, -w / 2, -h / 2 + 8, w, h, h / 2)
+    ctx.fill()
+    ctx.set_source_rgba(*R.CYAN, .97 * a)
+    R.rrect(ctx, -w / 2, -h / 2, w, h, h / 2)
+    ctx.fill()
+    R.poly(ctx, [(w / 2 - 34, -h / 2 + 16), (w / 2 + 34, -h / 2 - 22), (w / 2 - 8, h / 2 - 22)])
+    ctx.fill()
+    _bubble_icon(ctx, -w / 2 + 52, 2, 1.0, (0.02, 0.06, 0.12), a)
+    R.text(ctx, prompt, -w / 2 + 92, 0, size, "black", "l", a, (0.02, 0.06, 0.12), shadow=0)
+    ctx.restore()
+
+
+def _side(spec, k):
+    """A or B of the teaser: "MOON" or dict(label="MOON", art=fn(ctx, x, y, r, t), word="moon")."""
+    s = spec.get(k) or {}
+    s = dict(label=s) if isinstance(s, str) else dict(s)
+    s.setdefault("label", "?")
+    s.setdefault("word", s["label"].split()[0].lower())
+    return s
+
+
+def teaser_in(T, t):
+    """0..1: how far the next-Short teaser has faded in (0 before its line)."""
+    return R.ss(R.seg(t - (T.st("next") - .15), 0, .3)) if "next" in T.by else 0.0
+
+
+def next_overlay(ctx, L, T, t, end):
+    """Teaser of the next pick-one Short (line with cue "next", ~3 s): UP NEXT, A vs B, subscribe button.
+
+    A and B pop in as Bolt says their words, the OR badge at "or", the subscribe button at "subscribe".
+    Drawn before Bolt so he stays bright and talks over it.
+    """
+    if "next" not in T.by or L.W > L.H:
+        return
+    t0 = T.st("next")
+    a = teaser_in(T, t)
+    if a <= 0:
+        return
+    ctx.set_source_rgba(.01, .02, .06, .9 * a)         # the Short's scene fades back (its title fades out)
+    ctx.paint()
+    ha, hp = R.pop_in(t, t0 + .1)
+    hw = R.text_w("UP NEXT", 58, "black") + 80
+    ctx.save()
+    ctx.translate(L.W / 2, 330)
+    ctx.scale(hp, hp)
+    ctx.set_source_rgba(*R.SUB_RED, ha)
+    R.rrect(ctx, -hw / 2, -48, hw, 96, 48)
+    ctx.fill()
+    R.text(ctx, "UP NEXT", 0, 0, 58, "black", "c", ha, R.WHITE, shadow=0)
+    ctx.restore()
+    pw, ph, top = 440, 560, 430
+    for k, (key, cx, col) in enumerate((("a", L.W / 2 - 250, R.CYAN), ("b", L.W / 2 + 250, R.ORANGE))):
+        side = _side(end, key)
+        ts = T.at("next", side["word"])
+        if ts == T.st("next"):                           # word not said: pop in one after the other
+            ts = t0 + .2 + .35 * k
+        pa, pp = R.pop_in(t, ts - .05)
+        if pa <= 0:
+            continue
+        slide = (1 - R.eout(R.seg(t, ts - .05, ts + .3))) * (-120 if k == 0 else 120)
+        ctx.save()
+        ctx.translate(cx + slide, top + ph / 2)
+        ctx.scale(pp, pp)
+        ctx.set_source_rgba(0, 0, 0, .5 * pa)
+        R.rrect(ctx, -pw / 2, -ph / 2 + 14, pw, ph, 36)
+        ctx.fill()
+        g = cairo.LinearGradient(0, -ph / 2, 0, ph / 2)
+        g.add_color_stop_rgba(0, *[c * .30 for c in col], .96 * pa)
+        g.add_color_stop_rgba(1, .02, .03, .08, .96 * pa)
+        ctx.set_source(g)
+        R.rrect(ctx, -pw / 2, -ph / 2, pw, ph, 36)
+        ctx.fill_preserve()
+        ctx.set_source_rgba(*col, pa)
+        ctx.set_line_width(7)
+        ctx.stroke()
+        R.glow(ctx, 0, -60, 200, col, .22 * pa)
+        if side.get("art"):
+            ctx.save()
+            ctx.translate(0, 6 * math.sin((t - ts) * 2.2 + k))
+            side["art"](ctx, 0, -60, 150, t)
+            ctx.restore()
+        else:
+            R.otext(ctx, "?", 0, -60, 220, col, pa)
+        lsize = min(80, 380 / max(1.0, R.text_w(side["label"], 80, "black")) * 80)
+        R.otext(ctx, side["label"], 0, ph / 2 - 90, lsize, R.WHITE, pa)
+        ctx.restore()
+    oa, op = R.pop_in(t, T.at("next", "or") if T.at("next", "or") != t0 else t0 + .5)
+    if oa > 0:
+        ctx.save()
+        ctx.translate(L.W / 2, top + ph / 2 - 60)
+        ctx.scale(op, op)
+        R.glow(ctx, 0, 0, 120, R.YEL, .35 * oa)
+        R.circle(ctx, 0, 0, 66)
+        ctx.set_source_rgba(*R.YEL, oa)
+        ctx.fill_preserve()
+        ctx.set_source_rgba(0, 0, 0, oa)
+        ctx.set_line_width(6)
+        ctx.stroke()
+        R.text(ctx, "OR", 0, 0, 56, "black", "c", oa, (0.05, 0.05, 0.08), shadow=0)
+        ctx.restore()
+    subscribe_overlay(ctx, L, T, t, y=1098, cue="next", size=.8)
 
 
 def chapter_overlay(ctx, L, T, t, hold=3.2):
@@ -504,7 +680,11 @@ class Video:
       scenes     [(cue, scene), ...] for long videos: each scene starts at its line, crossfading from the last
       events     events(T) -> extra sound effects [(time, name, gain)]
       ending     None | dict(kind="sub") | dict(kind="full", thumb=path) | dict(kind="comment", prompt=...)
+                 | dict(kind="next", a=..., b=..., short="next_module")   (pick-one Shorts: ~3 s teaser of the
+                   next pick-one Short, from the "next" line; a/b are "LABEL" or dict(label, art, word) where
+                   art(ctx, x, y, r, t) draws the picture and word is the spoken word that pops it in)
                  | dict(kind="endscreen", hold=15)   (long videos: YouTube end screen from the "endscreen" line)
+      sticker    cue (or dict(cue=..., prompt=...)): on-screen "COMMENT YOUR PICK" from that line to the ending
       promise    long videos: cue of the line that shows what the title/thumbnail promise (must be < 30 s)
       thumbnails [thumb(ctx, W, H), ...] long videos: thumbnail designs (A/B/C for YouTube's Test & compare)
     """
@@ -555,7 +735,7 @@ class Video:
                 raise SystemExit(f"line '{ln.cue}' changed since it was voiced: run voice again")
             wav = A.read_wav(base + ".wav")
             dur = len(wav) / A.SR
-            words = align_words(ln.caption, meta["words"], cur, cur + dur)
+            words = align_words(ln.caption, fix_collapsed(meta["words"], wav, A.SR), cur, cur + dur)
             out.append(dict(cue=ln.cue, who=ln.who, start=round(cur, 3), end=round(cur + dur, 3), pause=pause,
                             expr=ln.expr, emote=ln.emote, punch=ln.punch, chapter=ln.chapter, words=words,
                             pages=paginate(words), score=meta.get("score")))
@@ -610,7 +790,19 @@ class Video:
             for mod, text in other_endings(self.name) if mine else []:
                 if _norm_text(text) == _norm_text(mine):
                     warn.append(f"ending line also used in shorts/{mod}.py: never the same ending twice")
+            if len([ln for ln in lines if ln["cue"] in ENDINGS]) > 1:
+                warn.append("more than one ending line: end with ONE ending, or none")
+            end = spec.get("ending") or {}
+            if end.get("kind") == "next":
+                warn += self.check_teaser(end)
+            sticker = spec.get("sticker")
+            if sticker:
+                cue = sticker if isinstance(sticker, str) else sticker.get("cue")
+                if cue not in T.by:
+                    warn.append(f"sticker cue '{cue}' is not a line")
         else:
+            if (spec.get("ending") or {}).get("kind") == "next":
+                warn.append('the "next" teaser is for pick-one Shorts; long videos end with the end screen')
             intro = [ln for ln in lines if "bolt here" in " ".join(w[0] for w in ln["words"]).lower()]
             if not intro or intro[0]["start"] > 8:
                 warn.append('the "Hey guys, Bolt here! ..." intro should follow a 0-5 s hook')
@@ -645,6 +837,42 @@ class Video:
             print("  rules check: OK")
         return warn
 
+    def check_teaser(self, end):
+        """Rules for the next-Short teaser ending (CLAUDE.md, "Endings and calls to action")."""
+        T, warn = self.T, []
+        if "next" not in T.by:
+            return ['ending kind "next" needs a line with cue "next" ("Next: A or B? Subscribe so you don\'t miss it.")']
+        ln = T.by["next"]
+        if T.lines[-1]["cue"] != "next":
+            warn.append("the teaser must be the last line")
+        if ln["end"] - ln["start"] > TEASER_MAX:
+            warn.append(f"the teaser line is {ln['end'] - ln['start']:.1f} s: keep it to about 3 s")
+        said = {norm_tok(w[0]) for w in ln["words"]}
+        if "subscribe" not in said:
+            warn.append('say "subscribe" in the teaser line: the subscribe button pops at that word')
+        for key in ("a", "b"):
+            word = _side(end, key)["word"]
+            if norm_tok(word) not in said:
+                warn.append(f'the teaser never says "{word}" ({key.upper()}): its card pops in at that word')
+        if any("comment" in " ".join(w[0] for w in x["words"]).lower() for x in T.lines):
+            warn.append('with the teaser, "comment your pick" is on screen only (SPEC["sticker"]): one spoken ask')
+        nxt = end.get("short")
+        if not nxt:
+            warn.append('name the teased Short: ending=dict(kind="next", short="module_name")')
+        elif not self.name.startswith("test") and not os.path.exists(os.path.join(ROOT, "shorts", f"{nxt}.py")):
+            warn.append(f"the teased Short shorts/{nxt}.py doesn't exist: make it in this batch and post it next "
+                        "(never tease a Short that won't be made)")
+        return warn
+
+    def upload_notes(self):
+        """Reminders for YouTube Studio that the video itself can't do."""
+        end = self.spec.get("ending") or {}
+        if end.get("kind") == "next":
+            print(f"\nupload: post shorts/{end.get('short')}.py next; once it's live, set it as this Short's "
+                  "Related video")
+        elif end.get("kind") == "full":
+            print("\nupload: set the full video as this Short's Related video")
+
     def info(self):
         self.load()
         T = self.T
@@ -662,6 +890,7 @@ class Video:
                 print(f"  video box: left {x / self.L.W:.0%}, top {y / self.L.H:.0%}, width {w / self.L.W:.0%}")
             cx, cy, cr = ENDSCREEN_SUB
             print(f"  subscribe circle: centre {cx / self.L.W:.0%} across, {cy / self.L.H:.0%} down")
+        self.upload_notes()
         self.check()
 
     def load(self):
@@ -691,12 +920,14 @@ class Video:
         ctx = cairo.Context(surf)
         narr = self.draw_scene(ctx, t)
         R.vignette(ctx, L.W, L.H, .4)
-        draw_title(ctx, L, self.spec.get("title"))
         end = self.spec.get("ending") or {}
+        draw_title(ctx, L, self.spec.get("title"), 1 - (teaser_in(T, t) if end.get("kind") == "next" else 0))
         if self.kind == "long":
             chapter_overlay(ctx, L, T, t)
             if end.get("kind") == "endscreen":
                 endscreen_overlay(ctx, L, T, t)
+        elif end.get("kind") == "next":
+            next_overlay(ctx, L, T, t, end)
         if narr:
             x, y, s = L.narr
             st = self.narrator_state(t)
@@ -709,6 +940,8 @@ class Video:
             full_video_overlay(ctx, L, T, t, end.get("thumb"))
         elif end.get("kind") == "comment":
             comment_overlay(ctx, L, T, t, end.get("prompt", "COMMENT YOUR PICK"))
+        if self.spec.get("sticker"):
+            sticker_overlay(ctx, L, T, t, self.spec["sticker"])
         draw_captions(ctx, L, T, t)
         surf.flush()
         return surf
@@ -765,6 +998,22 @@ class Video:
             ev += [(T.at("full", "full") - .15, "pop", .7), (T.at("full", "below") - .05, "chime", .4)]
         if "comment" in T.by:
             ev += [(T.st("comment") + .1, "pop", .6)]
+        if "next" in T.by:
+            end = self.spec.get("ending") or {}
+            t0 = T.st("next")
+            ev.append((t0 - .3, "whoosh", .45))
+            for key in ("a", "b"):
+                ts = T.at("next", _side(end, key)["word"])
+                if ts != t0:
+                    ev.append((ts - .08, "pop", .55))
+            t1 = T.at("next", "subscribe")
+            if t1 != t0:
+                ev += [(t1 - .05, "pop", .6), (t1 + 1.1, "tick", 1.0), (t1 + 1.15, "chime", .5)]
+        sticker = self.spec.get("sticker")
+        if sticker:
+            cue = sticker if isinstance(sticker, str) else sticker["cue"]
+            if cue in T.by:
+                ev.append((T.st(cue) - .05, "pop", .45))
         if "endscreen" in T.by:
             ev += [(T.st("endscreen"), "swell", .5)]
         punch_cues = {ln["cue"] for ln in T.lines if ln["punch"]}
@@ -861,6 +1110,7 @@ class Video:
             os.replace(tmp, out)
             lufs, tp = measure(out)
         print(f"\rwrote {out}  {self.T.total:.1f}s  {lufs:.1f} LUFS  {tp:.1f} dBTP  ({time.time() - t0:.0f}s)")
+        self.upload_notes()
         return out
 
 

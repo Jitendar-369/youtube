@@ -58,7 +58,15 @@ Lessons (these became the Shorts rules in CLAUDE.md):
 - Test & Compare can't reach a result at these impression counts.
 
 ## Waiting for
+- Dec 15 onwards: stats for all four batch-4 Shorts (docs/posting.md). The owner posts them first; we analyse
+  them before planning batch 5 (owner, Dec 12).
 - Dec 14: "One of These Black Holes Turns You Into Spaghetti" (new opening, posted Dec 12): "Stayed to watch",
   compared with the old version's 37.5%.
 - ~Dec 16: Earth remake Reach tab (traffic sources), full Key moments panel (0:30 number, dips, spikes),
   card clicks, thumbnail test status.
+
+## Experiments
+- Endings on pick-one Shorts (from batch 5, the owner's idea on Dec 12): the teaser of the next pick-one Short
+  vs the "comment your pick" ask. For each, measure subscribers per 1,000 views and comments per 1,000 views,
+  plus the teased Short's views in its first 48 hours compared with other Shorts. Baseline up to Dec 9:
+  pick-one / what-if Shorts got 11 subscribers from ~3,100 views (about 3.5 per 1,000 views).

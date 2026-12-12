@@ -18,7 +18,9 @@ Every upload: Audience = "No, it's not made for kids".
 ## Content rules
 - Jokes in every video and Short: YOU asks a silly question, Bolt answers funnily. Write them with the joke manual below.
 - Informative. The WHY behind each fact is the coolest part. Always explain it.
-- Always improve the graphics.
+- Always improve the graphics. But Bolt keeps the look of the old Shorts (owner, Dec 12): V horns, a visor with
+  a chin grille, wing blades angled up with short fins, hanging arms (the right one ends in a light), no legs,
+  one jet. Improve scenes and effects around him, not his design.
 - Long videos: 0–5 s hook, then "Hey guys, Bolt here! First, thanks for clicking. I promise this will be worth your time".
 - Long videos (Dec 12 lesson): show the moment the title and thumbnail promise within the first 30 seconds,
   and explain after it. The Earth remake lost a third of its viewers between 0:25 and 1:00, while its middle
@@ -71,13 +73,27 @@ engagement better than content), MasterClass comedic-timing guide, Wikipedia "Co
 Reference: the "London sinks" Short (flat line, 0.75 s beat, "Congrats on your new submarine.",
 1.4 s laugh room with a submarine popping up at the London pin and a rimshot).
 
-## Endings and calls to action (owner, Dec 9; replaces "funny subscribe line in every Short")
+## Endings and calls to action (owner, Dec 9; teaser ending added Dec 12)
 - Never force a subscribe ask. End with ONE ending that fits, or none:
   - Short cut from a long video → send them to the full video ("...it's in the full video, linked below"),
     with a card of that video and an arrow, and set that video as the Short's Related video at upload.
-  - Pick-one / YOU-choose Short → ask for their pick in the comments.
+  - Pick-one / YOU-choose Short → one of two endings (we are testing which earns more subscribers):
+    - Teaser (owner's idea, Dec 12): a ~3 s preview of the NEXT pick-one Short, e.g. "Next: Moon or Mars?
+      Subscribe so you don't miss it!" A split card of the next A vs B pops in as Bolt names them, and the
+      subscribe visual pops at "subscribe". In the script: `ending=dict(kind="next", a=..., b=..., short=...)`.
+    - Comment: ask for their pick in the comments.
   - Only where it flows → a plain "Want more facts like this? Subscribe." with the subscribe visual. No joke attached.
   - Or end on the last laugh or fact and let the Short loop.
+- Pick-one Shorts show "COMMENT YOUR PICK" on screen during the choice (`sticker=` in the script). It is
+  never spoken when the Short ends with the teaser: one spoken ask per Short.
+- Teaser rules:
+  - Only tease a Short that is really coming: make it in the same batch and post it the very next day. Once it
+    is live, set it as the teasing Short's Related video. Never tease a Short that won't be made.
+  - The teaser is the last line and lasts about 3 s. It names the next A and B, and says "subscribe" early
+    enough for the button to be clicked before the end. The rules check warns about all of this.
+- Test plan: in the next pick-one batch, half the Shorts end with the teaser and half with the comment ask.
+  Compare subscribers per 1,000 views (docs/analytics.md). Later, once comments come in regularly, let the
+  viewers' votes choose the next episode.
 - Never the same ending line twice.
 - Why: every Short up to Dec 9 had the same subscribe gag, yet subs per view differed ~4–5x by format.
   The content earns subscribers, not the ask.
@@ -87,8 +103,8 @@ Rebuilt from scratch on Dec 12 after the old machine's files were lost. README.m
 and the commands. In short: one file per video (`shorts/NAME.py` or `videos/NAME.py`), then
 `.venv/bin/python -m boltkit.cli short NAME voice | assemble | preview T.. | build`.
 - `punch=True` on a line applies the comedy timing above automatically; `assemble` prints a rules check
-  (YOU's joke by ~5 s, Short length, reused ending lines, long-video intro, promise within 30 s, chapters,
-  end screen). Fix every warning before building.
+  (YOU's joke by ~5 s, Short length, one ending and never a reused ending line, teaser rules, long-video intro,
+  promise within 30 s, chapters, end screen). Fix every warning before building.
 - Voices: Bolt and YOU are copied from the old Shorts (owner's choice, Dec 12): assets/voices/bolt_ref.wav and
   you_ref.wav. YOU has only 5 s of reference; `tools/voice_refs.py` on more old Shorts makes YOU closer.
 - Use the cloud environment named "youtube": its setup script installs both Python environments.

@@ -11,6 +11,12 @@ Shorts 2 and 3 end with Bolt saying the full video is "linked below". Their Rela
 
 The video files were rendered on Dec 9 and sent to the owner. They are not in this repo.
 
+## Next batch: wait (owner, Dec 12)
+Don't make batch 5 until the owner has posted all four Shorts above and their stats are in. Then analyse
+(docs/analytics.md) and plan batch 5 with the owner. Batch 5's pick-one Shorts test the two endings: half
+end with the teaser of the next pick-one Short, half with the comment ask (CLAUDE.md, "Endings"). A teased
+Short is posted the day after its teaser and set as the teaser's Related video once it is live.
+
 ## Earth remake setup (if not done yet)
 - End screen: "What If Every Planet Replaced Our Moon?" + Subscribe
 - Card at 5:49: "Can You Survive on Venus? (YOU Choose!)"

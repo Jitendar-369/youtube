@@ -1,7 +1,9 @@
 """Bolt, the channel's robot narrator.
 
 draw_bolt(ctx, x, y, s, t, expr=..., emote=...) draws him with his torso centre at (x, y).
-At s=1 he is about 520 px wide (wing tip to wing tip) and 600 px tall (fin tips to flame tips).
+At s=1 he is about 530 px wide (fin tip to fin tip) and 540 px tall (horn tips to flame tip).
+His shape copies the Bolt of the old Shorts (owner's request, Dec 12): V horns, a visor with a chin grille,
+wing blades angled up with short fins, hanging arms (the right one ends in a light), no legs, and a single jet.
 Faces live on the visor: glowing eyes plus a small mouth light that moves when he talks.
 """
 import math
@@ -14,7 +16,8 @@ EXPRESSIONS = ("neutral", "happy", "excited", "surprised", "worried", "laugh", "
                "sad", "sleepy", "dizzy", "angry", "wink")
 EMOTES = ("!", "?", "!?", "zzz", "sweat", "heart", "music")
 
-EYE = (0.40, 0.95, 1.0)          # visor light colour
+EYE = (0.40, 0.95, 1.0)          # visor light glow
+EYE_CORE = (0.80, 0.99, 1.0)     # visor light core (reads white-cyan, like the old Bolt)
 DARK = (0.105, 0.118, 0.145)
 MID = (0.20, 0.22, 0.26)
 LIGHT = (0.33, 0.36, 0.42)
@@ -49,142 +52,176 @@ def _fill_edge(ctx, fill, edge=LIGHT, ew=3.0, ea=.55):
     ctx.stroke()
 
 
+def _rpoly(ctx, pts, r):
+    """Closed polygon with its corners rounded by about r."""
+    n = len(pts)
+    ctx.new_sub_path()
+    for i in range(n):
+        (x0, y0), (x1, y1), (x2, y2) = pts[i - 1], pts[i], pts[(i + 1) % n]
+        d0, d2 = math.hypot(x0 - x1, y0 - y1), math.hypot(x2 - x1, y2 - y1)
+        k0, k2 = min(r, d0 / 2) / d0, min(r, d2 / 2) / d2
+        ax, ay = x1 + (x0 - x1) * k0, y1 + (y0 - y1) * k0
+        bx, by = x1 + (x2 - x1) * k2, y1 + (y2 - y1) * k2
+        (ctx.move_to if i == 0 else ctx.line_to)(ax, ay)
+        ctx.curve_to(ax + (x1 - ax) * .55, ay + (y1 - ay) * .55, bx + (x1 - bx) * .55, by + (y1 - by) * .55, bx, by)
+    ctx.close_path()
+
+
+def _mirror(pts, sgn):
+    """Points drawn for the left side (negative x); sgn=1 mirrors them to the right."""
+    return [(x * -sgn, y) for x, y in pts]
+
+
 def _wings(ctx):
+    """Behind each shoulder: a short fin pointing out and a long blade angled up, cyan on the outer edges."""
     for sgn in (-1, 1):
-        up = [(-92, -104), (-170, -98), (-254, -46), (-206, -36), (-104, -50)]
-        lo = [(-98, -48), (-196, -20), (-224, 34), (-180, 22), (-100, 0)]
-        for pts, g0, g1 in ((lo, (.16, .18, .22), (.09, .10, .13)), (up, (.24, .27, .32), (.11, .12, .15))):
-            poly(ctx, [(x * -sgn, y) for x, y in pts])         # pts describe the left wing
-            _fill_edge(ctx, _grad(-110, 40, g0, g1), ew=2.5, ea=.45)
-        _accent(ctx, [(sgn * 100, -100), (sgn * 172, -94), (sgn * 248, -48)], 4.0)
-        _accent(ctx, [(sgn * 104, -44), (sgn * 196, -16), (sgn * 220, 28)], 3.4, .75)
+        _rpoly(ctx, _mirror([(-264, -55), (-160, -108), (-160, -2)], sgn), 4)
+        _fill_edge(ctx, _grad(-108, -2, (.24, .27, .33), (.13, .15, .19)), ew=2.5, ea=.45)
+        _rpoly(ctx, _mirror([(-251, -174), (-128, -64), (-169, -58), (-217, -84)], sgn), 4)
+        _fill_edge(ctx, _grad(-174, -58, (.30, .33, .40), (.17, .19, .24)), ew=2.5, ea=.45)
+        _accent(ctx, _mirror([(-249, -170), (-218, -86)], sgn), 4.2)
+        ctx.move_to(*_mirror([(-214, -82)], sgn)[0])
+        ctx.line_to(*_mirror([(-171, -60)], sgn)[0])
+        ctx.set_source_rgba(.62, .66, .74, .55)
+        ctx.set_line_width(3)
+        ctx.stroke()
+
+
+def _shoulders(ctx):
+    for sgn in (-1, 1):
+        _rpoly(ctx, _mirror([(-164, -70), (-90, -72), (-90, 4), (-171, 0)], sgn), 7)
+        _fill_edge(ctx, _grad(-72, 4, (.31, .32, .38), (.16, .17, .21)), ew=2.5, ea=.5)
+        _accent(ctx, _mirror([(-166, -58), (-171, -12)], sgn), 4.2)
 
 
 def _arm(ctx, sgn, swing=0.0):
-    sx, sy = sgn * 104, -70
-    ex, ey = sgn * (124 + swing * 6), -8
-    hx, hy = sgn * (116 + swing * 10), 52
-    for (x0, y0, x1, y1, w) in ((sx, sy, ex, ey, 30), (ex, ey, hx, hy, 28)):
-        ctx.move_to(x0, y0)
-        ctx.line_to(x1, y1)
-        ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-        ctx.set_line_width(w + 5)
-        ctx.set_source_rgba(*LIGHT, .55)
-        ctx.stroke_preserve()
-        ctx.set_line_width(w)
-        ctx.set_source_rgb(*MID)
-        ctx.stroke()
-    circle(ctx, ex, ey, 15)
-    _fill_edge(ctx, _grad(ey - 15, ey + 15, LIGHT, DARK))
-    rrect(ctx, hx - 20, hy - 6, 40, 38, 12)
-    _fill_edge(ctx, _grad(hy - 6, hy + 32, LIGHT, DARK))
-    _accent(ctx, [(sgn * 112, -30), (sgn * 120, -14)], 3.0, .7)
-
-
-def _legs(ctx):
-    for sgn in (-1, 1):
-        ctx.move_to(sgn * 32, 98)
-        ctx.line_to(sgn * 36, 150)
-        ctx.set_line_width(30)
-        ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-        ctx.set_source_rgb(*MID)
-        ctx.stroke()
-        poly(ctx, [(sgn * 58, 144), (sgn * 14, 144), (sgn * 18, 186), (sgn * 54, 186)])
-        _fill_edge(ctx, _grad(144, 186, LIGHT, DARK))
-        _accent(ctx, [(sgn * 50, 160), (sgn * 22, 160)], 3.0, .8)
-        poly(ctx, [(sgn * 50, 186), (sgn * 22, 186), (sgn * 26, 199), (sgn * 46, 199)])
-        ctx.set_source_rgb(.06, .07, .09)
+    """Arms hang straight down. Left: upper arm and a fist. Right: a long tapered forearm with a light."""
+    ctx.save()
+    ctx.translate(sgn * 120, -12)
+    ctx.rotate(-sgn * swing * .05)
+    ctx.translate(-sgn * 120, 12)
+    _rpoly(ctx, _mirror([(-138, -12), (-102, -12), (-102, 68), (-138, 68)], sgn), 6)
+    _fill_edge(ctx, _grad(-12, 68, (.27, .29, .35), (.14, .15, .19)))
+    if sgn < 0:
+        _rpoly(ctx, [(-138, 73), (-88, 73), (-88, 124), (-138, 124)], 10)
+        _fill_edge(ctx, _grad(73, 124, (.27, .28, .33), (.13, .14, .17)))
+        for k in (-124, -112, -100):
+            ctx.move_to(k, 104)
+            ctx.line_to(k, 120)
+            ctx.set_source_rgba(.06, .07, .09, .7)
+            ctx.set_line_width(3)
+            ctx.stroke()
+    else:
+        _rpoly(ctx, [(90, 73), (137, 73), (117, 176), (94, 176)], 7)
+        _fill_edge(ctx, _grad(73, 176, (.27, .29, .35), (.14, .15, .19)))
+        _accent(ctx, [(135, 82), (117, 170)], 4.2)
+        glow(ctx, 89, 194, 30, CYAN, .55)
+        circle(ctx, 89, 194, 6.5)
+        ctx.set_source_rgb(.9, 1, 1)
         ctx.fill()
+    ctx.restore()
 
 
 def _flames(ctx, t, thrust):
+    """One jet under the hips: a cyan cone, brightest at the nozzle, fading to blue at the tip."""
     if thrust <= 0:
         return
-    for sgn in (-1, 1):
-        x = sgn * 36
-        f = .5 + .5 * math.sin(t * 31 + sgn * 1.3) * math.sin(t * 17.3 + sgn)
-        ln = (72 + 22 * f) * thrust
-        glow(ctx, x, 206 + ln * .25, 70 * thrust, CYAN, .40 * thrust)
-        for wid, ln_k, col, a in ((15, 1.0, (.25, .6, 1.0), .55), (10, .78, CYAN, .8), (5, .5, (.9, 1, 1), .95)):
-            ctx.move_to(x - wid, 199)
-            ctx.curve_to(x - wid * .8, 199 + ln * ln_k * .45, x - 2, 199 + ln * ln_k * .8, x, 199 + ln * ln_k)
-            ctx.curve_to(x + 2, 199 + ln * ln_k * .8, x + wid * .8, 199 + ln * ln_k * .45, x + wid, 199)
-            ctx.close_path()
-            ctx.set_source_rgba(*col, a * min(1.0, thrust * 1.4))
-            ctx.fill()
+    f = .5 + .5 * math.sin(t * 31) * math.sin(t * 17.3 + .4)
+    ln = (92 + 10 * f) * thrust
+    y0, w = 170, 35
+    glow(ctx, 0, y0 + ln * .3, 95 * thrust, CYAN, .36 * thrust)
+    k = min(1.0, thrust * 1.4)
+    for wk, lk, stops in ((1.0, 1.0, ((0, (.55, .93, 1.0), .95), (.55, (.22, .72, 1.0), .85), (1, (.10, .40, .95), .0))),
+                          (.55, .7, ((0, (.80, .98, 1.0), .7), (1, (.55, .92, 1.0), .0)))):
+        ww, ll = w * wk, ln * lk
+        ctx.move_to(-ww, y0)
+        ctx.curve_to(-ww * .9, y0 + ll * .45, -ww * .3, y0 + ll * .9, 0, y0 + ll)
+        ctx.curve_to(ww * .3, y0 + ll * .9, ww * .9, y0 + ll * .45, ww, y0)
+        ctx.close_path()
+        g = cairo.LinearGradient(0, y0, 0, y0 + ll)
+        for at, col, a in stops:
+            g.add_color_stop_rgba(at, *col, a * k)
+        ctx.set_source(g)
+        ctx.fill()
+
+
+def _hips(ctx):
+    """Lower body block with a cyan belt line, then the dark jet nozzle."""
+    _rpoly(ctx, [(-40, 156), (40, 156), (37, 175), (-37, 175)], 4)
+    ctx.set_source_rgb(.05, .055, .07)
+    ctx.fill()
+    _rpoly(ctx, [(-65, 80), (65, 80), (46, 160), (-46, 160)], 7)
+    _fill_edge(ctx, _grad(80, 160, (.28, .30, .35), (.12, .13, .17)), ew=3)
+    _rpoly(ctx, [(-62, 82), (62, 82), (58, 98), (-58, 98)], 4)        # lit top face
+    ctx.set_source_rgba(.42, .45, .52, .35)
+    ctx.fill()
+    _accent(ctx, [(-42, 112), (42, 112)], 4.6)
 
 
 def _torso(ctx, t):
-    poly(ctx, [(-98, -94), (98, -94), (72, 58), (-72, 58)])
-    _fill_edge(ctx, _grad(-94, 58, (.27, .29, .34), (.12, .13, .16)), ew=3.5)
-    _accent(ctx, [(-82, -80), (-56, -42)], 3.5, .85)
-    _accent(ctx, [(82, -80), (56, -42)], 3.5, .85)
-    # emblem
+    _rpoly(ctx, [(-94, -76), (94, -76), (63, 81), (-63, 81)], 8)
+    _fill_edge(ctx, _grad(-76, 81, (.33, .35, .41), (.12, .125, .15)), ew=3.5)
+    _rpoly(ctx, [(-90, -73), (90, -73), (86, -56), (-86, -56)], 5)      # lit top face
+    ctx.set_source_rgba(.45, .48, .55, .28)
+    ctx.fill()
+    # emblem: dark disc, silver ring, yellow lightning bolt
+    ey = -6
     pulse = .5 + .5 * math.sin(t * 2.4)
-    glow(ctx, 0, -18, 78, CYAN, .22 + .12 * pulse)
-    circle(ctx, 0, -18, 40)
-    ctx.set_source_rgb(.05, .08, .17)
+    glow(ctx, 0, ey, 70, YEL, .10 + .06 * pulse)
+    circle(ctx, 0, ey, 37)
+    ctx.set_source_rgb(.045, .05, .07)
     ctx.fill_preserve()
-    ctx.set_source_rgba(*CYAN, .95)
+    ctx.set_source_rgb(.70, .72, .78)
     ctx.set_line_width(4.5)
     ctx.stroke()
     ctx.save()
-    ctx.translate(0, -18)
-    ctx.scale(1.15, 1.15)
+    ctx.translate(0, ey)
+    ctx.scale(.86, .86)
     poly(ctx, [(5, -28), (-14, 4), (-1, 4), (-6, 28), (15, -6), (2, -6), (9, -28)])
-    ctx.set_source_rgb(*YEL)
+    ctx.set_source(_grad(-28, 28, (1.0, .88, .30), (.98, .62, .10)))
     ctx.fill()
     ctx.restore()
-    # belt and hips
-    rrect(ctx, -74, 50, 148, 22, 8)
-    ctx.set_source_rgb(.07, .08, .10)
-    ctx.fill()
-    for k in (-40, 0, 40):
-        circle(ctx, k, 61, 3.5)
-        ctx.set_source_rgba(*CYAN, .9)
-        ctx.fill()
-    rrect(ctx, -58, 68, 116, 36, 12)
-    _fill_edge(ctx, _grad(68, 104, MID, DARK))
-    for sgn in (-1, 1):
-        circle(ctx, sgn * 100, -84, 30)
-        _fill_edge(ctx, _grad(-114, -54, (.36, .39, .45), DARK))
-        _accent(ctx, [(sgn * 84, -104), (sgn * 114, -98)], 3.0, .7)
 
 
 def _head(ctx):
-    for sgn in (-1, 1):
-        poly(ctx, [(sgn * 66, -230), (sgn * 34, -246), (sgn * 118, -324)])
-        _fill_edge(ctx, _grad(-324, -230, (.26, .29, .35), (.12, .13, .16)), ew=2.5)
-        _accent(ctx, [(sgn * 52, -238), (sgn * 106, -306)], 4.0)
-    rrect(ctx, -24, -114, 48, 24, 6)
-    ctx.set_source_rgb(.08, .09, .11)
+    for sgn in (-1, 1):                                  # horns in a V
+        poly(ctx, _mirror([(-113, -278), (-34, -232), (-58, -207)], sgn))
+        _fill_edge(ctx, _grad(-278, -190, (.28, .31, .37), (.14, .15, .19)), ew=2.5)
+        _accent(ctx, _mirror([(-111, -275), (-44, -229)], sgn), 4.2)
+    rrect(ctx, -18, -118, 36, 44, 6)                    # neck
+    ctx.set_source_rgb(.17, .18, .22)
     ctx.fill()
-    rrect(ctx, -80, -252, 160, 142, 44)
-    _fill_edge(ctx, _grad(-252, -110, (.33, .36, .42), (.14, .15, .19)), ew=3.5)
+    _rpoly(ctx, [(-35, -235), (35, -235), (61, -206), (61, -140), (38, -112), (-38, -112), (-61, -140),
+                 (-61, -206)], 10)
+    _fill_edge(ctx, _grad(-235, -112, (.34, .37, .43), (.13, .14, .18)), ew=3.5)
     ctx.save()                                          # sheen
-    ctx.translate(-34, -226)
-    ctx.scale(1.6, .55)
-    circle(ctx, 0, 0, 22)
+    ctx.translate(-26, -220)
+    ctx.scale(1.5, .5)
+    circle(ctx, 0, 0, 18)
     ctx.restore()
-    ctx.set_source_rgba(1, 1, 1, .08)
+    ctx.set_source_rgba(1, 1, 1, .07)
     ctx.fill()
-    rrect(ctx, -64, -208, 128, 70, 24)                 # visor
-    g = cairo.LinearGradient(0, -208, 0, -138)
-    g.add_color_stop_rgb(0, .02, .03, .05)
-    g.add_color_stop_rgb(1, .05, .07, .11)
+    for k in (-15, 0, 15):                              # chin grille
+        rrect(ctx, k - 3, -140, 6, 21, 3)
+        ctx.set_source_rgba(.05, .06, .08, .85)
+        ctx.fill()
+    rrect(ctx, -47, -197, 94, 49, 12)                   # visor
+    g = cairo.LinearGradient(0, -197, 0, -148)
+    g.add_color_stop_rgb(0, .015, .025, .045)
+    g.add_color_stop_rgb(1, .04, .06, .10)
     ctx.set_source(g)
     ctx.fill_preserve()
-    ctx.set_source_rgba(*CYAN, .35)
+    ctx.set_source_rgba(*CYAN, .30)
     ctx.set_line_width(2.5)
     ctx.stroke()
 
 
-def _eye_stroke(ctx, w=7.0, a=1.0):
-    for lw, la in ((w * 2.6, .2), (w * 1.6, .4), (w, 1.0)):
+def _eye_stroke(ctx, w=5.5, a=1.0):
+    for lw, la, col in ((w * 2.6, .2, EYE), (w * 1.6, .4, EYE), (w, 1.0, EYE_CORE)):
         ctx.set_line_width(lw)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
         ctx.set_line_join(cairo.LINE_JOIN_ROUND)
-        ctx.set_source_rgba(*EYE, a * la)
+        ctx.set_source_rgba(*col, a * la)
         ctx.stroke_preserve()
     ctx.new_path()
 
@@ -192,7 +229,7 @@ def _eye_stroke(ctx, w=7.0, a=1.0):
 def _eye_fill(ctx, a=1.0):
     ctx.save()
     path = ctx.copy_path()
-    for lw, la in ((10, .2), (5, .4)):
+    for lw, la in ((10, .22), (5, .45)):
         ctx.new_path()
         ctx.append_path(path)
         ctx.set_line_width(lw)
@@ -200,14 +237,14 @@ def _eye_fill(ctx, a=1.0):
         ctx.stroke()
     ctx.new_path()
     ctx.append_path(path)
-    ctx.set_source_rgba(*EYE, a)
+    ctx.set_source_rgba(*EYE_CORE, a)
     ctx.fill()
     ctx.restore()
 
 
 def _face(ctx, t, expr, talk, look, blink):
-    ex, ey = 27, -180
-    lx, ly = look[0] * 5, look[1] * 4
+    ex, ey = 22, -170
+    lx, ly = look[0] * 4, look[1] * 3
     open_ = 1.0
     if blink and expr not in ("happy", "excited", "laugh", "sleepy", "dizzy"):
         ph = (t + .7) % 3.4
@@ -220,14 +257,14 @@ def _face(ctx, t, expr, talk, look, blink):
             e = "happy"
         elif e == "wink":
             e = "neutral"
-        if e in ("happy", "excited", "laugh"):
-            r = 16 if e == "excited" else 14
+        if e in ("happy", "excited", "laugh"):           # ^ ^
+            r = 12 if e == "excited" else 10.5
             k = 1.15 if e == "laugh" else 1.0
-            ctx.move_to(cx - r, cy + 5 * k)
-            ctx.curve_to(cx - r * .5, cy - 9 * k, cx + r * .5, cy - 9 * k, cx + r, cy + 5 * k)
-            _eye_stroke(ctx, 8 if e == "laugh" else 7)
+            ctx.move_to(cx - r, cy + 4 * k)
+            ctx.curve_to(cx - r * .5, cy - 7 * k, cx + r * .5, cy - 7 * k, cx + r, cy + 4 * k)
+            _eye_stroke(ctx, 6 if e == "laugh" else 5.5)
         elif e in ("surprised", "scared"):
-            r = 12 if e == "surprised" else 8
+            r = 9.5 if e == "surprised" else 6
             ctx.save()
             ctx.translate(cx, cy - (2 if e == "surprised" else 0))
             ctx.scale(1, open_)
@@ -235,78 +272,81 @@ def _face(ctx, t, expr, talk, look, blink):
             ctx.restore()
             _eye_fill(ctx)
         elif e == "worried":
-            ctx.move_to(cx - 13 * side, cy + 3)
-            ctx.line_to(cx + 13 * side, cy - 4)
-            _eye_stroke(ctx, 7)
+            ctx.move_to(cx - 10 * side, cy + 2)
+            ctx.line_to(cx + 10 * side, cy - 3)
+            _eye_stroke(ctx, 5.5)
         elif e == "angry":
-            ctx.move_to(cx - 13 * side, cy - 5)
-            ctx.line_to(cx + 13 * side, cy + 3)
-            _eye_stroke(ctx, 7)
+            ctx.move_to(cx - 10 * side, cy - 4)
+            ctx.line_to(cx + 10 * side, cy + 2)
+            _eye_stroke(ctx, 5.5)
         elif e == "sad":
-            ctx.move_to(cx - 13, cy - 3)
-            ctx.curve_to(cx - 6, cy + 5, cx + 6, cy + 5, cx + 13, cy - 3)
-            ctx.new_path()
-            ctx.move_to(cx - 13 * side, cy - 4)
-            ctx.line_to(cx + 13 * side, cy + 2)
-            _eye_stroke(ctx, 6)
-        elif e == "sleepy":
-            ctx.move_to(cx - 13, cy + 4)
-            ctx.line_to(cx + 13, cy + 4)
-            _eye_stroke(ctx, 5, .8)
+            ctx.move_to(cx - 10 * side, cy - 3)
+            ctx.line_to(cx + 10 * side, cy + 2)
+            _eye_stroke(ctx, 5)
+        elif e == "sleepy":                              # - -
+            ctx.move_to(cx - 10, cy + 2)
+            ctx.line_to(cx + 10, cy + 2)
+            _eye_stroke(ctx, 4.5, .85)
         elif e == "dizzy":
             ctx.save()
             ctx.translate(cx, cy)
             ctx.rotate(t * 6 * side)
-            for k in range(40):
-                ang, rr = k * .45, 1.0 + k * .32
+            for k in range(36):
+                ang, rr = k * .45, .8 + k * .26
                 (ctx.move_to if k == 0 else ctx.line_to)(math.cos(ang) * rr, math.sin(ang) * rr)
             ctx.restore()
-            _eye_stroke(ctx, 3.2)
+            _eye_stroke(ctx, 2.6)
         elif e == "thinking":
             if side == -1:
-                ctx.move_to(cx - 12, cy + 1)
-                ctx.line_to(cx + 12, cy - 1)
-                _eye_stroke(ctx, 6)
+                ctx.move_to(cx - 9, cy + 1)
+                ctx.line_to(cx + 9, cy - 1)
+                _eye_stroke(ctx, 5)
             else:
-                rrect(ctx, cx - 13 + 3, cy - 6 * open_ - 3, 26, 12 * open_, 6 * open_)
+                ctx.save()
+                ctx.translate(cx + 2, cy - 3)
+                ctx.scale(1, open_)
+                circle(ctx, 0, 0, 7.5)
+                ctx.restore()
                 _eye_fill(ctx)
-        else:                                            # neutral
-            h = 13 * open_
-            rrect(ctx, cx - 14, cy - h / 2, 28, max(1.5, h), min(6.0, h / 2))
+        else:                                            # neutral: round glowing dots
+            ctx.save()
+            ctx.translate(cx, cy)
+            ctx.scale(1, max(.12, open_))
+            circle(ctx, 0, 0, 8)
+            ctx.restore()
             _eye_fill(ctx)
     # mouth light
-    mx, my = lx * .6, -153
+    mx, my = lx * .6, -156
     tk = max(0.0, min(1.0, talk))
     if expr in ("laugh",):
-        h = 9 + 7 * tk + 3 * abs(math.sin(t * 14))
-        ctx.move_to(mx - 16, my - 2)
-        ctx.curve_to(mx - 12, my + h, mx + 12, my + h, mx + 16, my - 2)
+        h = 6 + 4 * tk + 2 * abs(math.sin(t * 14))
+        ctx.move_to(mx - 12, my - 3)
+        ctx.curve_to(mx - 9, my - 3 + h, mx + 9, my - 3 + h, mx + 12, my - 3)
         ctx.close_path()
         _eye_fill(ctx, .95)
-    elif expr in ("surprised", "scared") and tk < .2:
-        circle(ctx, mx, my + 1, 5 if expr == "surprised" else 3.5)
-        _eye_fill(ctx, .9)
+    elif expr == "surprised" and tk < .2:
+        pass
     elif tk > .05:
-        h = 2 + 11 * tk
-        w = 22 - 6 * tk
-        rrect(ctx, mx - w / 2, my - h / 2 + 1, w, h, min(h / 2, 5))
+        h = 2 + 7 * tk
+        w = 17 - 5 * tk
+        rrect(ctx, mx - w / 2, my - h / 2, w, h, min(h / 2, 4))
         _eye_fill(ctx, .95)
     elif expr in ("happy", "excited", "wink"):
-        ctx.move_to(mx - 11, my - 2)
-        ctx.curve_to(mx - 5, my + 5, mx + 5, my + 5, mx + 11, my - 2)
-        _eye_stroke(ctx, 4, .9)
+        ctx.move_to(mx - 9, my - 2)
+        ctx.curve_to(mx - 4, my + 4, mx + 4, my + 4, mx + 9, my - 2)
+        _eye_stroke(ctx, 3.6, .9)
     elif expr in ("sad", "worried"):
-        ctx.move_to(mx - 10, my + 3)
-        ctx.curve_to(mx - 4, my - 3, mx + 4, my - 3, mx + 10, my + 3)
-        _eye_stroke(ctx, 4, .9)
+        ctx.move_to(mx - 8, my + 2)
+        ctx.curve_to(mx - 3, my - 3, mx + 3, my - 3, mx + 8, my + 2)
+        _eye_stroke(ctx, 3.4, .9)
     elif expr == "scared":
         for k in range(5):
-            (ctx.move_to if k == 0 else ctx.line_to)(mx - 12 + k * 6, my + (2 if k % 2 else -2))
-        _eye_stroke(ctx, 3, .9)
+            (ctx.move_to if k == 0 else ctx.line_to)(mx - 10 + k * 5, my + (2 if k % 2 else -2))
+        _eye_stroke(ctx, 2.6, .9)
     elif expr != "sleepy":
-        ctx.move_to(mx - 8, my)
-        ctx.line_to(mx + 8, my)
-        _eye_stroke(ctx, 4, .8)
+        ctx.move_to(mx - 6, my)
+        ctx.line_to(mx + 6, my)
+        _eye_stroke(ctx, 3.4, .8)
 
 
 def _emote(ctx, t, emote, t_emote):
@@ -316,10 +356,11 @@ def _emote(ctx, t, emote, t_emote):
     a = ss(seg(u, 0, .15))
     pop = 1 + .35 * (1 - ss(seg(u, 0, .35)))
     bob = math.sin(t * 3.2) * 6
-    x, y = 70, -350 + bob
+    x, y = 72, -282 + bob
     if emote in ("!", "?", "!?"):
-        col = CYAN if emote == "?" else YEL
-        otext(ctx, emote, x, y, 96, col, a, scale=pop)
+        col, edge = ((.75, .97, 1.0), (.05, .45, .7)) if emote == "?" else ((1.0, .97, .82), (.95, .62, .08))
+        text(ctx, emote, x, y + 6, 76, "bold", "c", a, edge, outline=8, ocol=(.04, .05, .08), shadow=.5, scale=pop)
+        text(ctx, emote, x, y + 6, 76, "bold", "c", a, col, outline=2.2, ocol=edge, shadow=0, scale=pop)
     elif emote == "zzz":
         for k in range(3):
             q = ((t * .45 + k / 3) % 1.0)
@@ -327,7 +368,7 @@ def _emote(ctx, t, emote, t_emote):
                  a * ss(seg(q, 0, .15)) * (1 - ss(seg(q, .75, 1))), (.8, .85, 1.0), outline=4)
     elif emote == "sweat":
         ctx.save()
-        ctx.translate(96, -232 + (u * 40) % 30)
+        ctx.translate(76, -228 + (u * 40) % 30)
         ctx.scale(pop, pop)
         ctx.move_to(0, -22)
         ctx.curve_to(10, -6, 14, 4, 0, 14)
@@ -348,8 +389,33 @@ def _emote(ctx, t, emote, t_emote):
         ctx.set_source_rgba(1, .3, .45, a)
         ctx.fill()
         ctx.restore()
-    elif emote == "music":
-        text(ctx, "♪", x, y, 80, "black", "c", a, CYAN, outline=5, scale=pop)
+    elif emote == "music":                               # two beamed notes, drawn (the font has no note glyph)
+        ctx.save()
+        ctx.translate(x, y + 4)
+        ctx.scale(pop, pop)
+        ctx.rotate(-.12)
+        for k, (hx, hy) in enumerate(((-16, 22), (16, 14))):
+            ctx.save()
+            ctx.translate(hx, hy)
+            ctx.rotate(-.35)
+            ctx.scale(1, .72)
+            ctx.arc(0, 0, 11, 0, TAU)
+            ctx.restore()
+            ctx.rectangle(hx + 6.5, hy - 42, 5, 42)
+        ctx.move_to(-9.5, -24)
+        ctx.line_to(27.5, -32)
+        ctx.line_to(27.5, -20)
+        ctx.line_to(-9.5, -12)
+        ctx.close_path()
+        path = ctx.copy_path()
+        ctx.set_source_rgba(.04, .05, .08, a)
+        ctx.set_line_width(9)
+        ctx.set_line_join(cairo.LINE_JOIN_ROUND)
+        ctx.stroke()
+        ctx.append_path(path)
+        ctx.set_source_rgba(*CYAN, a)
+        ctx.fill()
+        ctx.restore()
 
 
 def draw_bolt(ctx, x, y, s=1.0, t=0.0, expr="happy", emote=None, t_emote=-9.0, talk=0.0, thrust=1.0,
@@ -385,14 +451,15 @@ def draw_bolt(ctx, x, y, s=1.0, t=0.0, expr="happy", emote=None, t_emote=-9.0, t
     swing = math.sin(t * 2.1 + .6) * .5
     _arm(ctx, -1, swing)
     _arm(ctx, 1, -swing)
-    _legs(ctx)
+    _shoulders(ctx)
+    _hips(ctx)
     _torso(ctx, t)
     _head(ctx)
     _face(ctx, t, expr, talk, look, blink)
     if expr == "dizzy":
         for k in range(3):
             ang = t * 3 + k * TAU / 3
-            text(ctx, "★", math.cos(ang) * 95, -270 + math.sin(ang) * 22, 30, "black", "c", .9, YEL, shadow=0)
+            text(ctx, "★", math.cos(ang) * 82, -250 + math.sin(ang) * 18, 30, "black", "c", .9, YEL, shadow=0)
     ctx.restore()
     ctx.save()                                          # emotes stay upright and unstretched
     ctx.translate(x, y)
@@ -408,7 +475,7 @@ def draw_bolt(ctx, x, y, s=1.0, t=0.0, expr="happy", emote=None, t_emote=-9.0, t
 
 def bolt_bounds(s=1.0):
     """Approximate (left, top, right, bottom) of Bolt around his origin at scale s, flames included."""
-    return (-262 * s, -400 * s, 262 * s, 300 * s)
+    return (-268 * s, -350 * s, 268 * s, 275 * s)
 
 
 __all__ = ["draw_bolt", "bolt_bounds", "EXPRESSIONS", "EMOTES", "lerp"]

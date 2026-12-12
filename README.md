@@ -46,7 +46,7 @@ SPEC = dict(
         Line("ring", B, "Sure. Just don't leave a ring.", emotion="funny", expr="laugh", punch=True),
         ...
     ],
-    ending=dict(kind="sub"),                      # or full (+thumb), comment (+prompt), endscreen (long), None
+    ending=dict(kind="sub"),                      # or full (+thumb), comment (+prompt), next, endscreen (long), None
 )
 
 def scene(ctx, t, T, L):                          # draws the background each frame
@@ -56,6 +56,12 @@ def scene(ctx, t, T, L):                          # draws the background each fr
 - `B` is Bolt, `V` is YOU. `punch=True` applies the comedy timing from CLAUDE.md automatically: a 0.75 s beat
   before the punchline, 1.4 s of laugh room after it, a rimshot, Bolt laughing, and no whoosh before it.
 - `spoken=` when the voice should say something different from the caption (e.g. caption "1,670 km/h").
+- Pick-one Shorts: `sticker="cue"` shows "COMMENT YOUR PICK" on screen from that line until the ending (not
+  spoken). The teaser ending previews the next pick-one Short in its last line, cue `"next"` ("Next: Moon or
+  Mars? Subscribe so you don't miss it!"):
+  `ending=dict(kind="next", short="moon_or_mars", a=dict(label="MOON", art=fn), b=dict(label="MARS", art=fn))`,
+  where `fn(ctx, x, y, r, t)` draws the picture in a circle of radius r (or give just `a="MOON"`). The cards pop
+  in as Bolt says "Moon" and "Mars", the subscribe button at "subscribe". See `shorts/test_teaser.py`.
 - Long videos: `scenes=[(cue, fn), ...]` (crossfades between them), `chapter=` on lines (YouTube chapters),
   `music=[(cue, mood), ...]`, `promise=` the cue where the title's promise is shown (must be within 30 s),
   `ending=dict(kind="endscreen", hold=15)`, and `thumbnails=[fn, ...]` for A/B/C thumbnail tests.
@@ -78,7 +84,8 @@ settings, so changing one line re-records only that line.
 
 - `boltkit/render.py`: drawing helpers (colours, easing, text in Inter, shapes, arrows, labels, pins, space
   background, vignette, images).
-- `boltkit/bolt.py`: Bolt the robot: 13 expressions, emotes (! ? zzz ...), talking mouth light, blinking, jets.
+- `boltkit/bolt.py`: Bolt the robot, drawn to match the old Shorts: 13 expressions, emotes (! ? zzz ...),
+  talking mouth light, blinking, jet.
 - `boltkit/space.py`: spinning Earth with continents, Moon, Sun, generic planets.
 - `boltkit/audio.py`: synthesized sound effects (boom, whoosh, pop, rimshot, ...), music beds, mixing,
   loudness to -14 LUFS with true peak under -1 dBTP.
