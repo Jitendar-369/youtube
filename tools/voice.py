@@ -34,10 +34,36 @@ TRIES = 4           # otherwise up to this many takes, keeping the best
 MODEL_TAG = "chatterbox-0.1.7"
 
 
+ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+        "seventeen eighteen nineteen").split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+SPELL = {"colour": "color", "colours": "colors", "grey": "gray", "favourite": "favorite", "okay": "ok",
+         "vapour": "vapor", "behaviour": "behavior", "neighbour": "neighbor", "neighbours": "neighbors"}
+
+
+def num_words(n):
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + ("" if n % 10 == 0 else " " + ONES[n % 10])
+    if n < 1000:
+        return ONES[n // 100] + " hundred" + ("" if n % 100 == 0 else " " + num_words(n % 100))
+    for div, name in ((10 ** 12, "trillion"), (10 ** 9, "billion"), (10 ** 6, "million"), (1000, "thousand")):
+        if n >= div:
+            return num_words(n // div) + " " + name + ("" if n % div == 0 else " " + num_words(n % div))
+
+
 def norm_words(s):
-    s = s.lower().replace("’", "'").replace("-", " ")
+    """Words for comparing the script with what the recognizer heard: "4" = "four", "1,670" = "one thousand six
+    hundred seventy", "centimetres" = "centimeters", so only real differences count."""
+    s = s.lower().replace("’", "'").replace("-", " ").replace("%", " percent")
+    s = re.sub(r"(?<=\d),(?=\d{3})", "", s)
+    s = re.sub(r"(\d+)\.(\d+)", lambda m: f"{m.group(1)} point {' '.join(m.group(2))}", s)
+    s = re.sub(r"\d+", lambda m: " " + num_words(int(m.group())) + " ", s)
+    s = re.sub(r"\band\b", " ", s)          # "one hundred and seventy" vs "one hundred seventy"
     s = re.sub(r"[^a-z0-9' ]+", " ", s)
-    return [w.strip("'") for w in s.split() if w.strip("'")]
+    words = [w.strip("'") for w in s.split() if w.strip("'")]
+    return [SPELL.get(w, re.sub(r"tre(s?)$", r"ter\1", w)) for w in words]
 
 
 def similarity(a, b):

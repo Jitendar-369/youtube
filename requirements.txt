@@ -1,6 +1,7 @@
-pycairo
-numpy
-pillow
-scipy
-pyloudnorm
-soundfile
+# main environment (Python 3.13): drawing, sound, rendering
+pycairo==1.29.2
+numpy==2.5.5
+pillow==13.0.0
+scipy==1.18.1
+pyloudnorm==0.2.0
+soundfile==0.14.0

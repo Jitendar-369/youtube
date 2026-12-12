@@ -38,6 +38,8 @@ TAIL = .35               # silence after the last line's pause
 SETUP_PAUSE = .75
 PUNCH_PAUSE = 1.4
 DEFAULT_PAUSE = .1
+XFADE = .5               # crossfade between scenes (long videos)
+ENDINGS = ("sub", "full", "comment", "endscreen")    # cues of ending lines
 
 
 @dataclasses.dataclass
@@ -51,6 +53,7 @@ class Line:
     emote: str = None             # ! ? !? zzz sweat heart music, popping over Bolt at the line's start
     pause: float = None           # silence after the line (None = automatic)
     punch: bool = False           # punchline: beat before, laugh room after, rimshot, no whoosh before
+    chapter: str = None           # long videos: a YouTube chapter starts with this line
 
     @property
     def text(self):
@@ -172,6 +175,13 @@ class Timeline:
 
     def cur(self, t):
         return self.active(t)["cue"]
+
+    def chapters(self):
+        """[(start, title)] for YouTube chapters. The first chapter always starts at 0:00."""
+        out = [(ln["start"], ln["chapter"]) for ln in self.lines if ln.get("chapter")]
+        if out:
+            out[0] = (0.0, out[0][1])
+        return out
 
     def index(self, ln):
         return self.lines.index(ln)
@@ -393,12 +403,110 @@ def comment_overlay(ctx, L, T, t, prompt="COMMENT YOUR PICK", y=None):
     ctx.restore()
 
 
+def chapter_overlay(ctx, L, T, t, hold=3.2):
+    """Chapter card at the top-left when a new chapter starts (long videos; none for the first chapter)."""
+    for n, (st, title) in enumerate(T.chapters()):
+        u = t - st
+        if n == 0 or not 0 <= u <= hold + .4:
+            continue
+        a = R.ss(R.seg(u, 0, .35)) * (1 - R.ss(R.seg(u, hold, hold + .4)))
+        x, y = 50 - 40 * (1 - R.eout(R.seg(u, 0, .45))), 50
+        name = title.upper()
+        w = max(R.text_w(name, 46, "black"), R.text_w(f"CHAPTER {n + 1}", 26, "bold")) + 72
+        ctx.set_source_rgba(0, 0, 0, .62 * a)
+        R.rrect(ctx, x, y, w, 124, 24)
+        ctx.fill()
+        ctx.set_source_rgba(*R.YEL, a)
+        R.rrect(ctx, x, y, 12, 124, 6)
+        ctx.fill()
+        R.text(ctx, f"CHAPTER {n + 1}", x + 38, y + 36, 26, "bold", "l", a, R.CYAN, shadow=0)
+        R.text(ctx, name, x + 38, y + 84, 46, "black", "l", a, R.WHITE, shadow=0)
+
+
+# YouTube end screen (long videos): where to place the elements in Studio, in 1920x1080 pixels
+ENDSCREEN_VIDEOS = [(200, 235, 720, 405), (1000, 235, 720, 405)]     # x, y, w, h of the two video elements
+ENDSCREEN_SUB = (960, 790, 95)                                        # subscribe element: centre and radius
+
+
+def endscreen_overlay(ctx, L, T, t):
+    """Backdrop for YouTube's end-screen elements, from the line with cue "endscreen"."""
+    if "endscreen" not in T.by:
+        return
+    u = t - T.st("endscreen")
+    if u < 0:
+        return
+    a = R.ss(R.seg(u, 0, .6))
+    ctx.set_source_rgba(.01, .02, .06, .74 * a)          # the scene stays faintly visible behind
+    ctx.paint()
+    a2, p2 = R.pop_in(t, T.st("endscreen") + .1)
+    R.otext(ctx, "WATCH NEXT", L.W / 2, 150, 70, R.YEL, a * a2, scale=p2)
+    for k, (x, y, w, h) in enumerate(ENDSCREEN_VIDEOS):
+        q = R.eout(R.seg(u, .2 + .15 * k, .7 + .15 * k))
+        if q <= 0:
+            continue
+        ctx.save()
+        ctx.translate(x + w / 2, y + h / 2)
+        ctx.scale(.9 + .1 * q, .9 + .1 * q)
+        R.glow(ctx, 0, 0, w * .62, R.CYAN, .18 * q)
+        R.rrect(ctx, -w / 2, -h / 2, w, h, 22)
+        ctx.set_source_rgba(.02, .04, .1, .85 * q)
+        ctx.fill_preserve()
+        ctx.set_line_width(6)
+        ctx.set_source_rgba(*R.CYAN, .9 * q)
+        ctx.stroke()
+        ctx.restore()
+    cx, cy, cr = ENDSCREEN_SUB
+    q = R.eout(R.seg(u, .5, 1.0))
+    if q > 0:
+        R.glow(ctx, cx, cy, cr * 1.8, R.SUB_RED, .3 * q)
+        R.circle(ctx, cx, cy, cr * (.9 + .1 * q))
+        ctx.set_line_width(7)
+        ctx.set_source_rgba(1, 1, 1, .9 * q)
+        ctx.stroke()
+
+
+def _fmt(sec):
+    sec = int(sec)
+    return f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
+
+def _norm_text(s):
+    return " ".join(norm_tok(w) for w in s.split() if norm_tok(w))
+
+
+def other_endings(name):
+    """(module, ending line) of every other Short in shorts/, to catch reused ending lines."""
+    import glob
+    out = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "shorts", "*.py"))):
+        mod = os.path.basename(f)[:-3]
+        if mod in (name, "__init__") or mod.startswith("test"):
+            continue
+        try:
+            spec = importlib.import_module(f"shorts.{mod}").SPEC
+        except Exception as e:  # a broken script shouldn't stop this one
+            print(f"  (could not read shorts/{mod}.py: {e})")
+            continue
+        out += [(mod, ln.caption) for ln in spec.get("lines", []) if ln.cue in ENDINGS]
+    return out
+
+
 # ---------------------------------------------------------------- the video
 class Video:
     """A video defined by a module in shorts/ or videos/ exposing SPEC = dict(...).
 
-    SPEC keys: file, lines, title, mood, scene(ctx, t, T, L) [optional], events(T) [optional],
-    ending: None | dict(kind="sub") | dict(kind="full", thumb=path) | dict(kind="comment", prompt=...)
+    SPEC keys:
+      file       output file name
+      lines      [Line, ...]
+      title      Shorts: [(text, colour, size), ...] title band at the top
+      mood       music mood (fun, wonder, dark, tense), or music=[(cue, mood), ...] to change it per section
+      scene      scene(ctx, t, T, L) drawing the background (may also be a module-level function), or
+      scenes     [(cue, scene), ...] for long videos: each scene starts at its line, crossfading from the last
+      events     events(T) -> extra sound effects [(time, name, gain)]
+      ending     None | dict(kind="sub") | dict(kind="full", thumb=path) | dict(kind="comment", prompt=...)
+                 | dict(kind="endscreen", hold=15)   (long videos: YouTube end screen from the "endscreen" line)
+      promise    long videos: cue of the line that shows what the title/thumbnail promise (must be < 30 s)
+      thumbnails [thumb(ctx, W, H), ...] long videos: thumbnail designs (A/B/C for YouTube's Test & compare)
     """
 
     def __init__(self, kind, name):
@@ -449,11 +557,15 @@ class Video:
             dur = len(wav) / A.SR
             words = align_words(ln.caption, meta["words"], cur, cur + dur)
             out.append(dict(cue=ln.cue, who=ln.who, start=round(cur, 3), end=round(cur + dur, 3), pause=pause,
-                            expr=ln.expr, emote=ln.emote, punch=ln.punch, words=words, pages=paginate(words),
-                            score=meta.get("score")))
+                            expr=ln.expr, emote=ln.emote, punch=ln.punch, chapter=ln.chapter, words=words,
+                            pages=paginate(words), score=meta.get("score")))
             tracks.append((cur, wav, ln.who))
             cur += dur + pause
         total = round(cur + TAIL, 3)
+        end = self.spec.get("ending") or {}
+        es = [x for x in out if x["cue"] == "endscreen"]
+        if end.get("kind") == "endscreen" and es:          # hold the end screen long enough for its elements
+            total = max(total, round(es[0]["start"] + end.get("hold", 15.0), 3))
         n = int(total * A.SR) + 1
         voice = np.zeros(n, np.float32)
         you = np.zeros(n, np.float32)
@@ -469,6 +581,88 @@ class Video:
             json.dump(dict(lines=out, total=total), f, indent=1)
         low = [f"{x['cue']} ({x['score']})" for x in out if x["score"] is not None and x["score"] < .9]
         print(f"total {total:.2f}s, {len(out)} lines" + (f"; check these takes: {', '.join(low)}" if low else ""))
+        self.load()
+        self.check()
+
+    def ending_text(self):
+        return next((ln.caption for ln in self.lines if ln.cue in ENDINGS), None)
+
+    def check(self):
+        """Print warnings for channel rules (CLAUDE.md) this video breaks. Returns them as a list."""
+        T, spec, warn = self.T, self.spec, []
+        lines = T.lines
+        punches = [i for i, ln in enumerate(lines) if ln["punch"]]
+        if not punches:
+            warn.append("no punchline: every video and Short needs a joke (Line(..., punch=True))")
+        if punches and punches[0] == 0:
+            warn.append("the first line is a punchline: a joke needs a setup line before it")
+        if self.kind == "short":
+            if T.total > 40:
+                warn.append(f"{T.total:.0f} s long: keep Shorts around 30 s")
+            you = [ln for ln in lines if ln["who"] == V]
+            if not you:
+                warn.append("YOU never speaks: the joke is YOU asking a silly question and Bolt answering")
+            elif you[0]["start"] > 6:
+                warn.append(f"YOU's first line starts at {you[0]['start']:.1f} s: the joke should come within ~5 s")
+            if lines[0]["who"] != B:
+                warn.append("the first line should be Bolt saying the shocking fact")
+            mine = self.ending_text()
+            for mod, text in other_endings(self.name) if mine else []:
+                if _norm_text(text) == _norm_text(mine):
+                    warn.append(f"ending line also used in shorts/{mod}.py: never the same ending twice")
+        else:
+            intro = [ln for ln in lines if "bolt here" in " ".join(w[0] for w in ln["words"]).lower()]
+            if not intro or intro[0]["start"] > 8:
+                warn.append('the "Hey guys, Bolt here! ..." intro should follow a 0-5 s hook')
+            p = spec.get("promise")
+            if not p:
+                warn.append("set SPEC['promise'] to the cue that shows what the title and thumbnail promise")
+            elif p not in T.by:
+                warn.append(f"promise cue '{p}' is not a line")
+            elif T.st(p) > 30:
+                warn.append(f"the promised moment ('{p}') starts at {T.st(p):.0f} s: show it within 30 s")
+            chs = T.chapters()
+            if chs and len(chs) < 3:
+                warn.append("YouTube needs at least 3 chapters")
+            for (a, name), (b, _) in zip(chs, chs[1:] + [(T.total, None)]):
+                if b - a < 10:
+                    warn.append(f"chapter '{name}' is {b - a:.0f} s: YouTube needs 10 s or more")
+            if "endscreen" in T.by:
+                d = T.total - T.st("endscreen")
+                if not 5 <= d <= 20:
+                    warn.append(f"end screen lasts {d:.0f} s: YouTube allows 5-20 s")
+        last = -1.0
+        for cue, _ in (spec.get("scenes") or [])[1:]:
+            if cue not in T.by:
+                warn.append(f"scene cue '{cue}' is not a line")
+            elif T.st(cue) <= last:
+                warn.append(f"scene '{cue}' starts before the previous scene")
+            else:
+                last = T.st(cue)
+        for w in warn:
+            print("  ! " + w)
+        if not warn:
+            print("  rules check: OK")
+        return warn
+
+    def info(self):
+        self.load()
+        T = self.T
+        for ln in T.lines:
+            print(f"{ln['cue']:>10} {ln['who']} {ln['start']:6.2f}-{ln['end']:6.2f} +{ln['pause']:.2f}  "
+                  f"{' '.join(w[0] for w in ln['words'])}")
+        print(f"total {T.total:.2f}s")
+        if T.chapters():
+            print("\nchapters (paste into the description):")
+            for st, name in T.chapters():
+                print(f"{_fmt(st)} {name}")
+        if "endscreen" in T.by:
+            print(f"\nend screen from {_fmt(T.st('endscreen'))}: two video elements and a subscribe element, placed on")
+            for x, y, w, h in ENDSCREEN_VIDEOS:
+                print(f"  video box: left {x / self.L.W:.0%}, top {y / self.L.H:.0%}, width {w / self.L.W:.0%}")
+            cx, cy, cr = ENDSCREEN_SUB
+            print(f"  subscribe circle: centre {cx / self.L.W:.0%} across, {cy / self.L.H:.0%} down")
+        self.check()
 
     def load(self):
         with open(os.path.join(self.dir, "timing.json")) as f:
@@ -495,22 +689,20 @@ class Video:
         L, T = self.L, self.T
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, L.W, L.H)
         ctx = cairo.Context(surf)
-        scene = self.spec.get("scene")
-        narr = True
-        if scene:
-            r = scene(ctx, t, T, L)
-            narr = r is not False
-        else:
-            R.space_bg(ctx, L.W, L.H, t)
+        narr = self.draw_scene(ctx, t)
         R.vignette(ctx, L.W, L.H, .4)
         draw_title(ctx, L, self.spec.get("title"))
+        end = self.spec.get("ending") or {}
+        if self.kind == "long":
+            chapter_overlay(ctx, L, T, t)
+            if end.get("kind") == "endscreen":
+                endscreen_overlay(ctx, L, T, t)
         if narr:
             x, y, s = L.narr
             st = self.narrator_state(t)
             R.glow(ctx, x, y - 20 * s, 330 * s, R.CYAN, .16)     # backlight so the dark robot stands out
             draw_bolt(ctx, x, y, s, t, expr=st["expr"], emote=st["emote"], t_emote=st["t_emote"], talk=st["talk"])
         draw_you(ctx, L, T, t, self.env_at("you", t))
-        end = self.spec.get("ending") or {}
         if end.get("kind") == "sub":
             subscribe_overlay(ctx, L, T, t)
         elif end.get("kind") == "full":
@@ -520,6 +712,30 @@ class Video:
         draw_captions(ctx, L, T, t)
         surf.flush()
         return surf
+
+    def draw_scene(self, ctx, t):
+        """Draw the background; returns False if the scene asked to hide narrator Bolt."""
+        L, T = self.L, self.T
+        scenes = self.spec.get("scenes")
+        if not scenes:
+            fn = self.spec.get("scene")
+            if not fn:
+                R.space_bg(ctx, L.W, L.H, t)
+                return True
+            return fn(ctx, t, T, L) is not False
+        starts = [0.0] + [T.st(cue) - XFADE for cue, _ in scenes[1:]]
+        k = max(i for i, st in enumerate(starts) if i == 0 or t >= st)
+        fn = scenes[k][1]
+        u = (t - starts[k]) / XFADE
+        if k > 0 and u < 1:
+            scenes[k - 1][1](ctx, t, T, L)
+            ctx.push_group()
+            r = fn(ctx, t, T, L)
+            ctx.pop_group_to_source()
+            ctx.paint_with_alpha(R.ss(u))
+        else:
+            r = fn(ctx, t, T, L)
+        return r is not False
 
     def preview(self, times):
         self.load()
@@ -534,8 +750,9 @@ class Video:
     def events(self):
         T = self.T
         ev = [(.05, "boom", .9), (.05, "whoosh", .6)]
+        scenes = self.spec.get("scenes")
         for i, ln in enumerate(T.lines):
-            if ln["who"] == B and i > 0 and not ln["punch"] and ln["cue"] not in ("sub", "full", "comment"):
+            if not scenes and ln["who"] == B and i > 0 and not ln["punch"] and ln["cue"] not in ENDINGS:
                 ev.append((ln["start"] - .1, "whoosh", .35))
             if ln["punch"]:
                 ev.append((ln["end"] + .05, "rimshot", .9))
@@ -548,19 +765,67 @@ class Video:
             ev += [(T.at("full", "full") - .15, "pop", .7), (T.at("full", "below") - .05, "chime", .4)]
         if "comment" in T.by:
             ev += [(T.st("comment") + .1, "pop", .6)]
+        if "endscreen" in T.by:
+            ev += [(T.st("endscreen"), "swell", .5)]
+        punch_cues = {ln["cue"] for ln in T.lines if ln["punch"]}
+        for cue, _ in (scenes or [])[1:]:
+            if cue not in punch_cues:                        # never a whoosh on top of a punchline
+                ev.append((T.st(cue) - XFADE, "whoosh", .4))
         extra = self.spec.get("events")
         if extra:
             ev += list(extra(T))
         return ev
 
-    def mixdown(self):
+    def mixdown(self, peak_db=A.PEAK_DB):
         T = self.T
         voice = A.read_wav(os.path.join(self.dir, "voice.wav"))
-        mus = A.music(T.total, self.spec.get("mood", "fun"), seed=sum(map(ord, self.name)))
-        out = A.mix(T.total, voice, self.events(), mus)
+        seed = sum(map(ord, self.name))
+        if self.spec.get("music"):
+            mus = self.section_music(self.spec["music"], seed)
+        else:
+            mus = A.music(T.total, self.spec.get("mood", "fun"), seed=seed)
+        out = A.mix(T.total, voice, self.events(), mus, peak_db=peak_db)
         path = os.path.join(self.dir, "mix.wav")
         A.write_wav(path, out)
         return path, A.loudness(out)
+
+    def section_music(self, sections, seed, fade=1.5):
+        """Music that changes mood per section: [(cue, mood), ...], crossfading at each cue ("none" = silence)."""
+        T = self.T
+        cuts = [(0.0 if i == 0 else T.st(cue), mood) for i, (cue, mood) in enumerate(sections)]
+        n = int(T.total * A.SR) + 1
+        out = np.zeros(n, np.float32)
+        f = int(fade * A.SR)
+        for k, (st, mood) in enumerate(cuts):
+            en = cuts[k + 1][0] if k + 1 < len(cuts) else T.total
+            a, b = max(0.0, st - fade / 2), min(T.total, en + fade / 2)
+            if mood == "none" or b <= a:
+                continue
+            seg = A.music(b - a, mood, seed=seed + k)[:int((b - a) * A.SR)]
+            w = np.ones(len(seg), np.float32)
+            if k > 0:
+                m = min(f, len(w))
+                w[:m] = np.linspace(0, 1, m)
+            if k + 1 < len(cuts):
+                m = min(f, len(w))
+                w[len(w) - m:] *= np.linspace(1, 0, m)
+            i = int(a * A.SR)
+            m = min(len(seg), n - i)
+            out[i:i + m] += (seg * w)[:m]
+        return out
+
+    # ---- thumbnails
+    def thumbnails(self):
+        from . import thumb
+        fns = self.spec.get("thumbnails") or []
+        if not fns:
+            print("no thumbnails in SPEC")
+            return []
+        paths = [thumb.render(fn, os.path.join(self.dir, f"thumb_{chr(65 + k)}.png")) for k, fn in enumerate(fns)]
+        sheet = thumb.sheet(paths, os.path.join(self.dir, "thumbs_preview.png"))
+        for p in paths + [sheet]:
+            print(p)
+        return paths
 
     # ---- build
     def build(self, workers=None):
@@ -582,8 +847,31 @@ class Video:
                     print(f"\r  frame {k}/{n}", end="", flush=True)
         ff.stdin.close()
         ff.wait()
-        print(f"\rwrote {out}  {self.T.total:.1f}s  {lufs:.1f} LUFS  ({time.time() - t0:.0f}s)")
+        lufs, tp = measure(out)
+        ceiling = A.PEAK_DB
+        for _ in range(2):                             # AAC overshot -1 dBTP: limit harder, re-encode the audio
+            if tp <= -1.0:
+                break
+            ceiling -= tp + 1.0 + .3
+            wav, _ = self.mixdown(ceiling)
+            tmp = out[:-4] + ".tmp.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", out, "-i", wav, "-map", "0:v", "-map", "1:a",
+                            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", tmp],
+                           check=True)
+            os.replace(tmp, out)
+            lufs, tp = measure(out)
+        print(f"\rwrote {out}  {self.T.total:.1f}s  {lufs:.1f} LUFS  {tp:.1f} dBTP  ({time.time() - t0:.0f}s)")
         return out
+
+
+def measure(path):
+    """Integrated loudness (LUFS) and true peak (dBTP) of a finished file, as ffmpeg measures them."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-vn", "-af", "ebur128=peak=true",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    tail = r.stderr[r.stderr.rfind("Summary:"):]
+    lufs = float(re.search(r"I:\s*(-?[\d.]+) LUFS", tail).group(1))
+    tp = float(re.search(r"Peak:\s*(-?[\d.]+|-inf) dBFS", tail).group(1))
+    return lufs, tp
 
 
 _W = None

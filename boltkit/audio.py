@@ -9,7 +9,7 @@ from scipy import signal
 
 SR = 48000
 TARGET_LUFS = -14.0
-PEAK_DB = -1.6          # sample-peak ceiling; leaves room for AAC overshoot so true peak stays under -1 dBTP
+PEAK_DB = -2.0          # true-peak ceiling before encoding; AAC adds up to ~1 dB, the build checks the final file
 
 
 def _t(dur):
@@ -260,13 +260,21 @@ def envelope(x, fps, smooth=.08):
     return out
 
 
+def true_peak_env(x, over=4):
+    """Per-sample true-peak estimate (ITU BS.1770 style): the largest |value| between samples, found by
+    oversampling. Peaks between samples are what overshoot after AAC encoding."""
+    up = signal.resample_poly(x.astype(np.float32), over, 1)
+    n = len(x)
+    return np.abs(up[:n * over]).reshape(n, over).max(axis=1)
+
+
 def limiter(x, peak_db=PEAK_DB, look=.005, release=.08):
+    """True-peak limiter: instant attack (with lookahead), smooth release."""
     th = 10 ** (peak_db / 20)
     from scipy.ndimage import maximum_filter1d
-    pk = maximum_filter1d(np.abs(x), size=max(1, int(look * SR)) * 2 + 1)
+    pk = maximum_filter1d(true_peak_env(x), size=max(1, int(look * SR)) * 2 + 1)
     g = np.minimum(1.0, th / np.maximum(pk, 1e-9))
     a = math.exp(-1 / (release * SR))
-    # instant attack, smooth release: running max of gain reduction
     gr = 1 - g
     sm = signal.lfilter([1 - a], [1, -a], gr)
     gr = np.maximum(gr, sm)
@@ -278,20 +286,20 @@ def loudness(x):
     return pyln.Meter(SR).integrated_loudness(x.astype(np.float64))
 
 
-def master(x, target=TARGET_LUFS):
-    """Normalize integrated loudness to `target` LUFS and keep peaks under PEAK_DB."""
+def master(x, target=TARGET_LUFS, peak_db=PEAK_DB):
+    """Normalize integrated loudness to `target` LUFS and keep true peaks under `peak_db`."""
     for _ in range(3):
         lu = loudness(x)
         if not np.isfinite(lu):
             break
         x = x * 10 ** ((target - lu) / 20)
-        x = limiter(x)
+        x = limiter(x, peak_db)
         if abs(loudness(x) - target) < .2:
             break
     return x.astype(np.float32)
 
 
-def mix(total, voice=None, events=(), music_track=None, duck=.5, sfx_level=.35):
+def mix(total, voice=None, events=(), music_track=None, duck=.5, sfx_level=.35, peak_db=PEAK_DB):
     """Mix a voice track, sound-effect events [(time, name, gain)] and a music bed, then master."""
     n = int(SR * total)
     out = np.zeros(n, np.float32)
@@ -315,7 +323,7 @@ def mix(total, voice=None, events=(), music_track=None, duck=.5, sfx_level=.35):
             env = np.clip(env / (np.percentile(env, 90) or 1), 0, 1)
             m *= 1 - duck * env
         out += m
-    return master(out)
+    return master(out, peak_db=peak_db)
 
 
 def resample(x, sr_from, sr_to=SR):

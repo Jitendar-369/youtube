@@ -1,10 +1,12 @@
 """Command line for building videos.
 
     .venv/bin/python -m boltkit.cli short NAME voice          voice new/changed lines (slow: ~8x real time)
-    .venv/bin/python -m boltkit.cli short NAME assemble       timeline + voice track
+    .venv/bin/python -m boltkit.cli short NAME assemble       timeline + voice track + rules check
     .venv/bin/python -m boltkit.cli short NAME preview 1 5.5  PNG frames at those times
     .venv/bin/python -m boltkit.cli short NAME build          final MP4 in output/short_NAME/
     .venv/bin/python -m boltkit.cli short NAME all            voice + assemble + build
+    .venv/bin/python -m boltkit.cli short NAME info           line timings, chapters, end screen, rules check
+    .venv/bin/python -m boltkit.cli long NAME thumb           thumbnails (A/B/C) + a phone-size preview sheet
 
 Use "long" instead of "short" for long videos (scripts in videos/).
 """
@@ -14,7 +16,7 @@ from .engine import Video
 
 
 def main(argv):
-    if len(argv) < 3:
+    if len(argv) < 3 or argv[0] not in ("short", "long"):
         print(__doc__)
         return 1
     kind, name, cmd, *rest = argv
@@ -29,11 +31,12 @@ def main(argv):
     if cmd in ("build", "all"):
         v.build()
     if cmd == "info":
+        v.info()
+    if cmd == "check":
         v.load()
-        for ln in v.T.lines:
-            print(f"{ln['cue']:>10} {ln['who']} {ln['start']:6.2f}-{ln['end']:6.2f} +{ln['pause']:.2f}  "
-                  f"{' '.join(w[0] for w in ln['words'])}")
-        print(f"total {v.T.total:.2f}s")
+        v.check()
+    if cmd in ("thumb", "all") and v.spec.get("thumbnails"):
+        v.thumbnails()
     return 0
 
 

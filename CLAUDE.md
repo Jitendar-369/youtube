@@ -83,5 +83,11 @@ Reference: the "London sinks" Short (flat line, 0.75 s beat, "Congrats on your n
   The content earns subscribers, not the ask.
 
 ## Pipeline
-Being rebuilt from scratch (started Dec 12) after the old machine's files were lost.
-See README.md for what exists and how to run it.
+Rebuilt from scratch on Dec 12 after the old machine's files were lost. README.md has setup, the script format
+and the commands. In short: one file per video (`shorts/NAME.py` or `videos/NAME.py`), then
+`.venv/bin/python -m boltkit.cli short NAME voice | assemble | preview T.. | build`.
+- `punch=True` on a line applies the comedy timing above automatically; `assemble` prints a rules check
+  (YOU's joke by ~5 s, Short length, reused ending lines, long-video intro, promise within 30 s, chapters,
+  end screen). Fix every warning before building.
+- Voices: Bolt and YOU are placeholders until the owner picks voices (assets/voices/voices.json).
+- Use the cloud environment named "youtube": its setup script installs both Python environments.
