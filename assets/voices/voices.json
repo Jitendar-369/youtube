@@ -1,0 +1,4 @@
+{
+ "B": {"ref": null, "pitch": 0, "note": "Bolt: model's built-in voice until the owner approves a voice"},
+ "V": {"ref": null, "pitch": 3, "note": "YOU: placeholder (built-in voice raised 3 semitones)"}
+}

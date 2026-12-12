@@ -9,7 +9,7 @@ from scipy import signal
 
 SR = 48000
 TARGET_LUFS = -14.0
-PEAK_DB = -1.0
+PEAK_DB = -1.6          # sample-peak ceiling; leaves room for AAC overshoot so true peak stays under -1 dBTP
 
 
 def _t(dur):
