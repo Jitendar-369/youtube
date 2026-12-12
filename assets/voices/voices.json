@@ -1,4 +1,6 @@
 {
- "B": {"ref": null, "pitch": 0, "note": "Bolt: model's built-in voice until the owner approves a voice"},
- "V": {"ref": null, "pitch": 3, "note": "YOU: placeholder (built-in voice raised 3 semitones)"}
+ "B": {"ref": "assets/voices/bolt_ref.wav", "pitch": 0,
+       "note": "Bolt: copied from the old Shorts (15 s cut from the earth3 Short, Dec 12). Speaker match 0.86-0.94."},
+ "V": {"ref": "assets/voices/you_ref.wav", "pitch": 0,
+       "note": "YOU: copied from the old Shorts (5 s cut from the earth3 Short). Speaker match ~0.78; more YOU audio from other old Shorts would improve it."}
 }

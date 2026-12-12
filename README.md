@@ -86,4 +86,7 @@ settings, so changing one line re-records only that line.
 - `boltkit/thumb.py`: thumbnail helpers (headline text, starburst, backlit Bolt) and the preview sheet.
 - `tools/voice.py`: text-to-speech (Chatterbox) with a speech-recognition check (faster-whisper): retries until
   the words match, then stores word timings for the captions.
-- `assets/voices/voices.json`: which voice Bolt and YOU use. Placeholders until the owner picks voices.
+- `assets/voices/`: Bolt's and YOU's voices, copied from the old Shorts (`bolt_ref.wav`, `you_ref.wav`;
+  `voices.json` says which clip each speaker uses).
+- `tools/voice_refs.py`: rebuilds those clips from old videos (finds who says what, cuts the clips, scores
+  how close the copied voice is). `--dry-run` only shows who says what.

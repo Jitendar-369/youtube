@@ -89,5 +89,6 @@ and the commands. In short: one file per video (`shorts/NAME.py` or `videos/NAME
 - `punch=True` on a line applies the comedy timing above automatically; `assemble` prints a rules check
   (YOU's joke by ~5 s, Short length, reused ending lines, long-video intro, promise within 30 s, chapters,
   end screen). Fix every warning before building.
-- Voices: Bolt and YOU are placeholders until the owner picks voices (assets/voices/voices.json).
+- Voices: Bolt and YOU are copied from the old Shorts (owner's choice, Dec 12): assets/voices/bolt_ref.wav and
+  you_ref.wav. YOU has only 5 s of reference; `tools/voice_refs.py` on more old Shorts makes YOU closer.
 - Use the cloud environment named "youtube": its setup script installs both Python environments.
